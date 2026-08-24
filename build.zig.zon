@@ -1,0 +1,18 @@
+.{
+    .name = .dano,
+    .version = "0.1.0",
+    .fingerprint = 0xfa6624bf15ee8ba8,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .doctest = .{
+            .url = "https://github.com/doctest/doctest/archive/refs/tags/v2.4.12.tar.gz",
+            .hash = "N-V-__8AAIVNNwDmACXf-T5aWPMuVqSaksnF74yoBBnafoTi",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "include",
+        "test",
+    },
+}
