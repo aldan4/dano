@@ -591,6 +591,7 @@ inline bool value::is_none() noexcept {
     return false;
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (!detail::is_ident_start(*p))
     return false;
   if (detail::lex_word(p) != "none")
@@ -605,6 +606,7 @@ value::boolean() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (!detail::is_ident_start(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const word = detail::lex_word(p);
@@ -622,6 +624,7 @@ value::u64() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
@@ -642,6 +645,7 @@ value::i64() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
@@ -662,6 +666,7 @@ value::f64() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
@@ -680,6 +685,7 @@ value::string() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (*p != '"')
     return std::unexpected{detail::value_position_error(*p)};
   auto const scanned = detail::scan_string(p);
@@ -695,6 +701,7 @@ value::list() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
+  *cursor_ = p; // blanks belong to no value: stop on the token
   if (*p != '[')
     return std::unexpected{detail::value_position_error(*p)};
   *cursor_ = p + 1;
@@ -707,10 +714,9 @@ value::map() noexcept {
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
-  if (root_) {
-    *cursor_ = p;
+  *cursor_ = p; // blanks belong to no value: stop on the token
+  if (root_)
     return dano::map{cursor_, '\0'};
-  }
   if (*p != '{')
     return std::unexpected{detail::value_position_error(*p)};
   *cursor_ = p + 1;
@@ -750,6 +756,30 @@ public:
     if (!text_ || cursor_ == nullptr)
       return 0;
     return static_cast<std::size_t>(cursor_ - text_.get());
+  }
+
+  // Where that offset falls, counted in lines and in bytes from the start of
+  // the line, both from 1. Counting happens here rather than as the parser
+  // walks: an error path can afford one pass over the text, and every read
+  // would otherwise pay for a counter it almost never looks at.
+  std::size_t line() const noexcept {
+    if (!text_ || cursor_ == nullptr)
+      return 1;
+    std::size_t line = 1;
+    for (char const* p = text_.get(); p != cursor_; ++p)
+      if (*p == '\n')
+        ++line;
+    return line;
+  }
+
+  std::size_t column() const noexcept {
+    if (!text_ || cursor_ == nullptr)
+      return 1;
+    char const* const first = text_.get();
+    for (char const* p = cursor_; p != first; --p)
+      if (p[-1] == '\n')
+        return static_cast<std::size_t>(cursor_ - p) + 1;
+    return static_cast<std::size_t>(cursor_ - first) + 1;
   }
 
   static std::expected<source, std::error_code>
@@ -833,8 +863,18 @@ public:
     return value{source_.rewind(), true};
   }
 
+  // Where the cursor stands: the byte offset of the offending token after a
+  // failed read, and the line and column it falls on, both counted from 1.
   std::size_t offset() const noexcept {
     return source_.offset();
+  }
+
+  std::size_t line() const noexcept {
+    return source_.line();
+  }
+
+  std::size_t column() const noexcept {
+    return source_.column();
   }
 
   static std::expected<reader, std::error_code>
@@ -988,8 +1028,18 @@ public:
     return stream{source_.rewind()};
   }
 
+  // Where the cursor stands: the byte offset of the offending token after a
+  // failed read, and the line and column it falls on, both counted from 1.
   std::size_t offset() const noexcept {
     return source_.offset();
+  }
+
+  std::size_t line() const noexcept {
+    return source_.line();
+  }
+
+  std::size_t column() const noexcept {
+    return source_.column();
   }
 
   static std::expected<reader, std::error_code>
@@ -1460,6 +1510,26 @@ SCENARIO("duplicate keys") {
     REQUIRE_FALSE(dano_walk_map(*siblings_root));
 }
 
+SCENARIO("an error carries a line and a column") {
+    auto source = dano::reader::from_text(
+      ":a 1\n"
+      ":b {\n"
+      "  :c yes\n"
+      "}\n");
+    REQUIRE(source.has_value());
+    // Nothing has been read yet: the cursor is on the first byte.
+    REQUIRE_EQ(source->line(), 1);
+    REQUIRE_EQ(source->column(), 1);
+
+    auto root = source->root().map();
+    REQUIRE(root.has_value());
+    REQUIRE_EQ(dano_walk_map(*root), dano::error::bare_word);
+    // The bare word, not the key in front of it or the blanks before it.
+    REQUIRE_EQ(source->line(), 3);
+    REQUIRE_EQ(source->column(), 6);
+    REQUIRE_EQ(source->offset(), 15);
+}
+
 SCENARIO("syntax errors") {
     auto rejects = [](std::string_view text, dano::error expected) {
         auto source = dano::reader::from_text(text);
@@ -1664,6 +1734,8 @@ SCENARIO("one value to a line") {
     REQUIRE_EQ(crowded.error(), danl::error::unexpected_character);
     // The cursor stands on the value that should have been on its own line.
     REQUIRE_EQ(source->offset(), 2);
+    REQUIRE_EQ(source->line(), 1);
+    REQUIRE_EQ(source->column(), 3);
 }
 
 SCENARIO("a bad line can be stepped over") {
@@ -1690,6 +1762,29 @@ SCENARIO("a bad line can be stepped over") {
     REQUIRE(last.has_value());
     REQUIRE_EQ(last->i64(), 3);
     REQUIRE_FALSE(records.has_next());
+}
+
+SCENARIO("an error carries a line and a column") {
+    auto source = danl::reader::from_text("1\n2\nyes\n4\n");
+    REQUIRE(source.has_value());
+    auto records = source->records();
+    for (int i = 1; i != 3; ++i) {
+        auto record = records.next();
+        REQUIRE(record.has_value());
+        REQUIRE_EQ(record->i64(), i);
+    }
+    auto bare = records.next();
+    REQUIRE_FALSE(bare.has_value());
+    REQUIRE_EQ(bare.error(), danl::error::bare_word);
+    REQUIRE_EQ(source->line(), 3);
+    REQUIRE_EQ(source->column(), 1);
+
+    // And the line goes on being right after a record is stepped over.
+    REQUIRE(records.skip_record());
+    auto last = records.next();
+    REQUIRE(last.has_value());
+    REQUIRE_EQ(last->i64(), 4);
+    REQUIRE_EQ(source->line(), 4);
 }
 
 SCENARIO("records may be left unread") {

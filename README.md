@@ -7,8 +7,8 @@ defined in [doc/dano-spec.md](doc/dano-spec.md).
 
 The reader is a lazy pull parser. It owns the text in a single allocation and
 hands out views that parse as you walk them: nothing else allocates, nothing
-throws, nothing recurses, and a failed read leaves the cursor where it was, so a
-value can be tried as one type and then read as another.
+throws, nothing recurses, and a failed read never consumes the value, so it can
+be tried as one type and then read as another.
 
 ## A document
 
@@ -45,9 +45,10 @@ int main() {
   while (document->has_next()) {
     auto pair = document->next();
     if (!pair) {
-      // The cursor stands on the offending token.
-      std::fprintf(stderr, "byte %zu: %s\n",
-                   source->offset(), pair.error().message().c_str());
+      // The reader stands on the offending token.
+      std::fprintf(stderr, "line %zu, column %zu: %s\n",
+                   source->line(), source->column(),
+                   pair.error().message().c_str());
       return 1;
     }
     auto const key = pair->first;
@@ -77,7 +78,7 @@ std::error_code>` — except `is_none()`, which returns `bool` — and each cons
 the value only when it succeeds:
 
 ```cpp
-// Guess wrong as often as you like; the cursor does not move until one sticks.
+// Guess wrong as often as you like; the value stays there until one sticks.
 if (auto number = value.i64())
   use(*number);
 else if (auto text = value.string())
@@ -113,6 +114,11 @@ if (auto source = dano::reader::from_file(path); !source) {
   if (source.error() == dano::error::duplicate_key) ...
 }
 ```
+
+After a failed read the reader stands on the offending token: `line()` and
+`column()` give its place in the text, counted from 1, and `offset()` gives the
+raw byte. All three are computed when asked, so walking a document pays nothing
+for them.
 
 ## Adding it to a project
 
