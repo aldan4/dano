@@ -144,10 +144,10 @@ scan_string(char const*& p) noexcept {
     case '"':
       p = q + 1;
       return std::string_view{first, static_cast<std::size_t>(q - first)};
-    case '\n':
-    case '\r':
+    [[unlikely]] case '\n':
+    [[unlikely]] case '\r':
       return std::unexpected{make_error_code(error::line_break_in_string)};
-    case '\0':
+    [[unlikely]] case '\0':
       return std::unexpected{make_error_code(error::unterminated_string)};
     default:
       ++q;
@@ -182,7 +182,7 @@ scan_number(char const*& p) noexcept {
   }
   if (*q == '.') {
     ++q;
-    if (!is_digit(*q))
+    if (!is_digit(*q)) [[unlikely]]
       return std::unexpected{make_error_code(error::malformed_number)};
     while (is_digit(*q))
       ++q;
@@ -192,7 +192,7 @@ scan_number(char const*& p) noexcept {
     ++q;
     if (*q == '+' || *q == '-')
       ++q;
-    if (!is_digit(*q))
+    if (!is_digit(*q)) [[unlikely]]
       return std::unexpected{make_error_code(error::malformed_number)};
     while (is_digit(*q))
       ++q;
@@ -200,7 +200,7 @@ scan_number(char const*& p) noexcept {
   }
   // A number may not run straight into another token: this is what rejects `01`
   // (a leading zero), `1x` and `1.2.3`.
-  if (is_ident_char(*q) || *q == '.')
+  if (is_ident_char(*q) || *q == '.') [[unlikely]]
     return std::unexpected{make_error_code(error::malformed_number)};
   token.last = q;
   p = q;
@@ -222,7 +222,7 @@ as_i64(number_token const& token) noexcept {
   u64 magnitude = 0;
   for (; p != token.last; ++p) {
     u64 const digit = static_cast<u64>(*p - '0');
-    if (magnitude > (limit - digit) / 10)
+    if (magnitude > (limit - digit) / 10) [[unlikely]]
       return std::unexpected{make_error_code(error::number_out_of_range)};
     magnitude = magnitude * 10 + digit;
   }
@@ -239,7 +239,7 @@ as_u64(number_token const& token) noexcept {
   u64 value = 0;
   for (char const* p = token.first; p != token.last; ++p) {
     u64 const digit = static_cast<u64>(*p - '0');
-    if (value > (limit - digit) / 10)
+    if (value > (limit - digit) / 10) [[unlikely]]
       return std::unexpected{make_error_code(error::number_out_of_range)};
     value = value * 10 + digit;
   }
@@ -251,9 +251,9 @@ as_f64(number_token const& token) noexcept {
 #if defined(__cpp_lib_to_chars)
   double result = 0.;
   auto const converted = std::from_chars(token.first, token.last, result);
-  if (converted.ec == std::errc::result_out_of_range)
+  if (converted.ec == std::errc::result_out_of_range) [[unlikely]]
     return std::unexpected{make_error_code(error::number_out_of_range)};
-  if (converted.ec != std::errc{} || converted.ptr != token.last)
+  if (converted.ec != std::errc{} || converted.ptr != token.last) [[unlikely]]
     return std::unexpected{make_error_code(error::malformed_number)};
   return result;
 #else
@@ -264,9 +264,9 @@ as_f64(number_token const& token) noexcept {
   errno = 0;
   char* end = nullptr;
   double const result = std::strtod(token.first, &end);
-  if (end != token.last)
+  if (end != token.last) [[unlikely]]
     return std::unexpected{make_error_code(error::malformed_number)};
-  if (errno == ERANGE)
+  if (errno == ERANGE) [[unlikely]]
     return std::unexpected{make_error_code(error::number_out_of_range)};
   return result;
 #endif
@@ -281,27 +281,27 @@ skip_value(char const*& p) noexcept {
   switch (opener) {
   case '"': {
     auto const scanned = scan_string(p);
-    if (!scanned)
+    if (!scanned) [[unlikely]]
       return std::unexpected{scanned.error()};
     return {};
   }
   case '{':
   case '[':
     break;
-  case ':':
-  case '\0':
+  [[unlikely]] case ':':
+  [[unlikely]] case '\0':
     return std::unexpected{make_error_code(error::value_expected)};
   default:
     if (opener == '-' || is_digit(opener)) {
       auto const scanned = scan_number(p);
-      if (!scanned)
+      if (!scanned) [[unlikely]]
         return std::unexpected{scanned.error()};
       return {};
     }
     if (is_ident_start(opener)) {
       char const* q = p;
       auto const word = lex_word(q);
-      if (word != "true" && word != "false" && word != "none")
+      if (word != "true" && word != "false" && word != "none") [[unlikely]]
         return std::unexpected{make_error_code(error::bare_word)};
       p = q;
       return {};
@@ -320,7 +320,7 @@ skip_value(char const*& p) noexcept {
     switch (c) {
     case '"': {
       auto const scanned = scan_string(q);
-      if (!scanned)
+      if (!scanned) [[unlikely]]
         return std::unexpected{scanned.error()};
       continue;
     }
@@ -339,7 +339,7 @@ skip_value(char const*& p) noexcept {
       --depth;
       if (depth < 64) {
         bool const in_map = ((kinds >> depth) & 1) != 0;
-        if (in_map != (c == '}'))
+        if (in_map != (c == '}')) [[unlikely]]
           return std::unexpected{make_error_code(
             in_map ? error::unterminated_map : error::unterminated_list)};
       }
@@ -350,7 +350,7 @@ skip_value(char const*& p) noexcept {
       }
       continue;
     }
-    case '\0':
+    [[unlikely]] case '\0':
       return std::unexpected{make_error_code(
         opener == '{' ? error::unterminated_map : error::unterminated_list)};
     case '-':
@@ -381,7 +381,7 @@ contains_key(char const* from, char const* to, std::string_view key) noexcept {
     ++p;
     if (lex_word(p) == key)
       return true;
-    if (!skip_value(p))
+    if (!skip_value(p)) [[unlikely]]
       return false;
   }
   return false;
@@ -465,7 +465,7 @@ public:
   list(char const** c) noexcept: cursor_{c} { }
 
   bool has_next() noexcept {
-    if (cursor_ == nullptr || done_)
+    if (cursor_ == nullptr || done_) [[unlikely]]
       return false;
     if (!detail::settle(cursor_, pending_))
       return true; // let next() report it, with the cursor on the bad value
@@ -482,12 +482,12 @@ public:
 
   std::expected<value, std::error_code>
   next() noexcept {
-    if (cursor_ == nullptr)
+    if (cursor_ == nullptr) [[unlikely]]
       return std::unexpected{make_error_code(error::unexpected_character)};
-    if (done_)
+    if (done_) [[unlikely]]
       return std::unexpected{make_error_code(error::value_expected)};
     auto const settled = detail::settle(cursor_, pending_);
-    if (!settled)
+    if (!settled) [[unlikely]]
       return std::unexpected{settled.error()};
     char const* p = *cursor_;
     detail::skip_blanks(p);
@@ -497,7 +497,7 @@ public:
       return std::unexpected{make_error_code(error::value_expected)};
     }
     // End of input, or the list closed by a map's bracket.
-    if (*p == '\0' || *p == '}') {
+    if (*p == '\0' || *p == '}') [[unlikely]] {
       *cursor_ = p;
       return std::unexpected{make_error_code(error::unterminated_list)};
     }
@@ -524,7 +524,7 @@ public:
   : cursor_{c}, first_{*c}, term_{term} { }
 
   bool has_next() noexcept {
-    if (cursor_ == nullptr || done_)
+    if (cursor_ == nullptr || done_) [[unlikely]]
       return false;
     if (!detail::settle(cursor_, pending_))
       return true; // let next() report it, with the cursor on the bad value
@@ -541,12 +541,12 @@ public:
 
   std::expected<std::pair<std::string_view, value>, std::error_code>
   next() noexcept {
-    if (cursor_ == nullptr)
+    if (cursor_ == nullptr) [[unlikely]]
       return std::unexpected{make_error_code(error::unexpected_character)};
-    if (done_)
+    if (done_) [[unlikely]]
       return std::unexpected{make_error_code(error::key_expected)};
     auto const settled = detail::settle(cursor_, pending_);
-    if (!settled)
+    if (!settled) [[unlikely]]
       return std::unexpected{settled.error()};
     char const* p = *cursor_;
     detail::skip_blanks(p);
@@ -556,23 +556,23 @@ public:
       return std::unexpected{make_error_code(error::key_expected)};
     }
     // End of input, or the map closed by a list's bracket.
-    if (*p == '\0' || (term_ != '\0' && *p == ']')) {
+    if (*p == '\0' || (term_ != '\0' && *p == ']')) [[unlikely]] {
       *cursor_ = p;
       return std::unexpected{make_error_code(error::unterminated_map)};
     }
-    if (*p != ':') {
+    if (*p != ':') [[unlikely]] {
       *cursor_ = p;
       return std::unexpected{detail::key_position_error(*p)};
     }
     char const* const key_first = p;
     ++p;
     // The colon must touch the identifier: no whitespace, no comment between.
-    if (!detail::is_ident_start(*p)) {
+    if (!detail::is_ident_start(*p)) [[unlikely]] {
       *cursor_ = key_first;
       return std::unexpected{make_error_code(error::identifier_expected)};
     }
     auto const key = detail::lex_word(p);
-    if (detail::contains_key(first_, key_first, key)) {
+    if (detail::contains_key(first_, key_first, key)) [[unlikely]] {
       *cursor_ = key_first;
       return std::unexpected{make_error_code(error::duplicate_key)};
     }
@@ -587,7 +587,7 @@ public:
 // type, or reported with the cursor still on it.
 
 inline bool value::is_none() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return false;
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -602,7 +602,7 @@ inline bool value::is_none() noexcept {
 
 inline std::expected<bool, std::error_code>
 value::boolean() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -612,7 +612,7 @@ value::boolean() noexcept {
   auto const word = detail::lex_word(p);
   if (word == "none")
     return std::unexpected{make_error_code(error::unexpected_character)};
-  if (word != "true" && word != "false")
+  if (word != "true" && word != "false") [[unlikely]]
     return std::unexpected{make_error_code(error::bare_word)};
   *cursor_ = p;
   return word == "true";
@@ -620,7 +620,7 @@ value::boolean() noexcept {
 
 inline std::expected<dano::u64, std::error_code>
 value::u64() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -628,12 +628,12 @@ value::u64() noexcept {
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
-  if (!token)
+  if (!token) [[unlikely]]
     return std::unexpected{token.error()};
   if (token->is_real)
     return std::unexpected{make_error_code(error::number_out_of_range)};
   auto const parsed = detail::as_u64(*token);
-  if (!parsed)
+  if (!parsed) [[unlikely]]
     return std::unexpected{parsed.error()};
   *cursor_ = p;
   return *parsed;
@@ -641,7 +641,7 @@ value::u64() noexcept {
 
 inline std::expected<dano::i64, std::error_code>
 value::i64() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -649,12 +649,12 @@ value::i64() noexcept {
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
-  if (!token)
+  if (!token) [[unlikely]]
     return std::unexpected{token.error()};
   if (token->is_real)
     return std::unexpected{make_error_code(error::number_out_of_range)};
   auto const parsed = detail::as_i64(*token);
-  if (!parsed)
+  if (!parsed) [[unlikely]]
     return std::unexpected{parsed.error()};
   *cursor_ = p;
   return *parsed;
@@ -662,7 +662,7 @@ value::i64() noexcept {
 
 inline std::expected<double, std::error_code>
 value::f64() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -670,10 +670,10 @@ value::f64() noexcept {
   if (*p != '-' && !detail::is_digit(*p))
     return std::unexpected{detail::value_position_error(*p)};
   auto const token = detail::scan_number(p);
-  if (!token)
+  if (!token) [[unlikely]]
     return std::unexpected{token.error()};
   auto const parsed = detail::as_f64(*token);
-  if (!parsed)
+  if (!parsed) [[unlikely]]
     return std::unexpected{parsed.error()};
   *cursor_ = p;
   return *parsed;
@@ -681,7 +681,7 @@ value::f64() noexcept {
 
 inline std::expected<std::string_view, std::error_code>
 value::string() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -689,7 +689,7 @@ value::string() noexcept {
   if (*p != '"')
     return std::unexpected{detail::value_position_error(*p)};
   auto const scanned = detail::scan_string(p);
-  if (!scanned)
+  if (!scanned) [[unlikely]]
     return std::unexpected{scanned.error()};
   *cursor_ = p;
   return *scanned;
@@ -697,7 +697,7 @@ value::string() noexcept {
 
 inline std::expected<dano::list, std::error_code>
 value::list() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -710,7 +710,7 @@ value::list() noexcept {
 
 inline std::expected<dano::map, std::error_code>
 value::map() noexcept {
-  if (cursor_ == nullptr)
+  if (cursor_ == nullptr) [[unlikely]]
     return std::unexpected{make_error_code(error::unexpected_character)};
   char const* p = *cursor_;
   detail::skip_blanks(p);
@@ -753,7 +753,7 @@ public:
   // Byte offset the cursor stands on — the position of the offending token
   // after a failed read (section 5 asks for the position of an error).
   std::size_t offset() const noexcept {
-    if (!text_ || cursor_ == nullptr)
+    if (!text_ || cursor_ == nullptr) [[unlikely]]
       return 0;
     return static_cast<std::size_t>(cursor_ - text_.get());
   }
@@ -763,7 +763,7 @@ public:
   // walks: an error path can afford one pass over the text, and every read
   // would otherwise pay for a counter it almost never looks at.
   std::size_t line() const noexcept {
-    if (!text_ || cursor_ == nullptr)
+    if (!text_ || cursor_ == nullptr) [[unlikely]]
       return 1;
     std::size_t line = 1;
     for (char const* p = text_.get(); p != cursor_; ++p)
@@ -773,7 +773,7 @@ public:
   }
 
   std::size_t column() const noexcept {
-    if (!text_ || cursor_ == nullptr)
+    if (!text_ || cursor_ == nullptr) [[unlikely]]
       return 1;
     char const* const first = text_.get();
     for (char const* p = cursor_; p != first; --p)
@@ -786,13 +786,13 @@ public:
   from_text(std::string_view text) noexcept {
     auto owned = std::unique_ptr<char[]>{
       new (std::nothrow) char[text.size() + 1]};
-    if (!owned)
+    if (!owned) [[unlikely]]
       return std::unexpected{make_error_code(error::not_enough_memory)};
     if (!text.empty())
       std::memcpy(owned.get(), text.data(), text.size());
     owned[text.size()] = '\0';
     // The lexer stops on that sentinel, so the text itself must not hold a NUL.
-    if (std::memchr(owned.get(), '\0', text.size()) != nullptr)
+    if (std::memchr(owned.get(), '\0', text.size()) != nullptr) [[unlikely]]
       return std::unexpected{make_error_code(error::unexpected_character)};
     return source{std::move(owned)};
   }
@@ -800,19 +800,19 @@ public:
   static std::expected<source, std::error_code>
   from_file(std::string_view path) noexcept {
     char name[1024];
-    if (path.size() >= sizeof(name))
+    if (path.size() >= sizeof(name)) [[unlikely]]
       return std::unexpected{
         std::error_code{ENAMETOOLONG, std::generic_category()}};
     if (!path.empty())
       std::memcpy(name, path.data(), path.size());
     name[path.size()] = '\0';
     std::FILE* const file = std::fopen(name, "rb");
-    if (file == nullptr)
+    if (file == nullptr) [[unlikely]]
       return std::unexpected{std::error_code{errno, std::generic_category()}};
     long size = -1;
     if (std::fseek(file, 0, SEEK_END) == 0)
       size = std::ftell(file);
-    if (size < 0) {
+    if (size < 0) [[unlikely]] {
       int const code = errno;
       std::fclose(file);
       return std::unexpected{std::error_code{code, std::generic_category()}};
@@ -820,17 +820,17 @@ public:
     std::rewind(file);
     auto const length = static_cast<std::size_t>(size);
     auto owned = std::unique_ptr<char[]>{new (std::nothrow) char[length + 1]};
-    if (!owned) {
+    if (!owned) [[unlikely]] {
       std::fclose(file);
       return std::unexpected{make_error_code(error::not_enough_memory)};
     }
     std::size_t const count = std::fread(owned.get(), 1, length, file);
     int const code = std::ferror(file) == 0 ? 0 : errno;
     std::fclose(file);
-    if (code != 0)
+    if (code != 0) [[unlikely]]
       return std::unexpected{std::error_code{code, std::generic_category()}};
     owned[count] = '\0';
-    if (std::memchr(owned.get(), '\0', count) != nullptr)
+    if (std::memchr(owned.get(), '\0', count) != nullptr) [[unlikely]]
       return std::unexpected{make_error_code(error::unexpected_character)};
     return source{std::move(owned)};
   }
@@ -880,7 +880,7 @@ public:
   static std::expected<reader, std::error_code>
   from_text(std::string_view text) noexcept {
     auto loaded = detail::source::from_text(text);
-    if (!loaded)
+    if (!loaded) [[unlikely]]
       return std::unexpected{loaded.error()};
     return reader{std::move(*loaded)};
   }
@@ -888,7 +888,7 @@ public:
   static std::expected<reader, std::error_code>
   from_file(std::string_view path) noexcept {
     auto loaded = detail::source::from_file(path);
-    if (!loaded)
+    if (!loaded) [[unlikely]]
       return std::unexpected{loaded.error()};
     return reader{std::move(*loaded)};
   }
@@ -926,7 +926,7 @@ public:
   stream(char const** c) noexcept: cursor_{c} { }
 
   bool has_next() noexcept {
-    if (cursor_ == nullptr || done_)
+    if (cursor_ == nullptr || done_) [[unlikely]]
       return false;
     settle();
     char const* p = *cursor_;
@@ -944,9 +944,9 @@ public:
   // line it began, with nothing but blanks or a comment after it.
   std::expected<value, std::error_code>
   next() noexcept {
-    if (cursor_ == nullptr)
+    if (cursor_ == nullptr) [[unlikely]]
       return std::unexpected{dano::make_error_code(error::unexpected_character)};
-    if (done_)
+    if (done_) [[unlikely]]
       return std::unexpected{dano::make_error_code(error::value_expected)};
     settle();
     char const* p = *cursor_;
@@ -958,12 +958,12 @@ public:
     }
     char const* end = p;
     auto const skipped = dano::detail::skip_value(end);
-    if (!skipped)
+    if (!skipped) [[unlikely]]
       return std::unexpected{skipped.error()};
     // Nothing but a string can hold a line break, and a string may not, so a
     // record that runs over the end of its line is an unclosed container.
     char const* const line_end = std::strchr(p, '\n'); // nullptr on the last line
-    if (line_end != nullptr && end > line_end) {
+    if (line_end != nullptr && end > line_end) [[unlikely]] {
       auto const unclosed = *p == '{' ? error::unterminated_map
                           : *p == '[' ? error::unterminated_list
                                       : error::unexpected_character;
@@ -974,7 +974,7 @@ public:
       ++rest;
     // Only a comment may share the line with a record.
     if (rest != line_end && *rest != '\0'
-        && !(rest[0] == '-' && rest[1] == '-')) {
+        && !(rest[0] == '-' && rest[1] == '-')) [[unlikely]] {
       *cursor_ = rest;
       return std::unexpected{dano::make_error_code(error::unexpected_character)};
     }
@@ -986,7 +986,7 @@ public:
   // reader report a bad line and go on with the next one; this is how. It steps
   // over the rest of the line, whatever it holds, and says whether more remains.
   bool skip_record() noexcept {
-    if (cursor_ == nullptr || done_)
+    if (cursor_ == nullptr || done_) [[unlikely]]
       return false;
     next_ = nullptr;
     char const* p = *cursor_;
@@ -1045,7 +1045,7 @@ public:
   static std::expected<reader, std::error_code>
   from_text(std::string_view text) noexcept {
     auto loaded = dano::detail::source::from_text(text);
-    if (!loaded)
+    if (!loaded) [[unlikely]]
       return std::unexpected{loaded.error()};
     return reader{std::move(*loaded)};
   }
@@ -1053,7 +1053,7 @@ public:
   static std::expected<reader, std::error_code>
   from_file(std::string_view path) noexcept {
     auto loaded = dano::detail::source::from_file(path);
-    if (!loaded)
+    if (!loaded) [[unlikely]]
       return std::unexpected{loaded.error()};
     return reader{std::move(*loaded)};
   }
