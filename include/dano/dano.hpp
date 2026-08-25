@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Andrei Ilin <ortfero@gmail.com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 #pragma once
 
 #include <cerrno>
@@ -27,7 +30,7 @@ using u64 = std::uint64_t;
 
 inline constexpr std::string_view version = "0.1.0";
 
-// The failures a parser must report; see doc/dano-spec.md, section 5.
+// The failures a parser must report; see doc/dano_spec.md, section 5.
 enum struct error {
   ok = 0,
   not_enough_memory,
@@ -750,7 +753,7 @@ public:
     return &cursor_;
   }
 
-  // Byte offset the cursor stands on — the position of the offending token
+  // Byte offset the cursor stands on - the position of the offending token
   // after a failed read (section 5 asks for the position of an error).
   std::size_t offset() const noexcept {
     if (!text_ || cursor_ == nullptr) [[unlikely]]
@@ -905,7 +908,7 @@ private:
 
 // A .danl file is a stream of independent values, one to a line: the same lexer
 // and the same value grammar, with the line terminator promoted to a separator.
-// See doc/dano-spec.md, section 4.
+// See doc/dano_spec.md, section 4.
 namespace danl {
 
 using error = dano::error;

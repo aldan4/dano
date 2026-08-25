@@ -1,9 +1,9 @@
 # dano
 
 A small data format, and a header-only C++23 reader for it. A `.dano` file is a
-document — a map with its outer braces left off; a `.danl` file is a stream of
+document - a map with its outer braces left off; a `.danl` file is a stream of
 independent values, one to a line. Both share one lexer and one value grammar,
-defined in [doc/dano-spec.md](doc/dano-spec.md).
+defined in [doc/dano_spec.md](doc/dano_spec.md).
 
 The reader is a lazy pull parser. It owns the text in a single allocation and
 hands out views that parse as you walk them: nothing else allocates, nothing
@@ -74,7 +74,7 @@ int main() {
 
 A value is read with `is_none()`, `boolean()`, `i64()`, `u64()`, `f64()`,
 `string()`, `list()` or `map()`. Each returns `std::expected<T,
-std::error_code>` — except `is_none()`, which returns `bool` — and each consumes
+std::error_code>` - except `is_none()`, which returns `bool` - and each consumes
 the value only when it succeeds:
 
 ```cpp
@@ -143,4 +143,9 @@ just test   # or: zig build test
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Copyright (C) 2026 Andrei Ilin <ortfero@gmail.com>
+
+dano is free software: you can redistribute it and/or modify it under the terms
+of the GNU Affero General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version -- see [LICENSE](LICENSE).

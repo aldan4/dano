@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Andrei Ilin <ortfero@gmail.com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 const std = @import("std");
 
 // doctest's REQUIRE family aborts the current test case by throwing, so the test target
